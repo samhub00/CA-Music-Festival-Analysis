@@ -32,17 +32,21 @@ def load_data():
         performers = pd.read_csv(f'{path}/event_performers.csv')
 
     df = events.merge(places, on='place_id', how='left', suffixes=('_event', '_place'))
-    ca = df[df['country_code_place'] == 'US'].copy()
-    ca = ca[(ca['latitude'] >= 32.5) & (ca['latitude'] <= 42.0) &
-            (ca['longitude'] >= -124.5) & (ca['longitude'] <= -114.0)].copy()
-    ca['date'] = pd.to_datetime(ca['begin_date'], errors='coerce')
-    ca['year'] = ca['date'].dt.year
-    ca = ca.dropna(subset=['date'])
+    df['date'] = pd.to_datetime(df['begin_date'], errors='coerce')
+    df['year'] = df['date'].dt.year
+
+    # US-wide data
+    us = df[df['country_code_place'] == 'US'].dropna(subset=['date']).copy()
+
+    # California only
+    ca = us[(us['latitude'] >= 32.5) & (us['latitude'] <= 42.0) &
+            (us['longitude'] >= -124.5) & (us['longitude'] <= -114.0)].copy()
     ca['region'] = ca['latitude'].apply(lambda x: 'SoCal' if x < 35.5 else 'NorCal')
-    return ca, performers
+
+    return ca, us, performers
 
 with st.spinner('Loading data...'):
-    ca, performers = load_data()
+    ca, us, performers = load_data()
 
 # ── Sidebar Filters ───────────────────────────────────────────────────────────
 
@@ -86,7 +90,7 @@ COLOR_MAP = {'NorCal': '#1f77b4', 'SoCal': '#ff7f0e'}
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs(['Overview', 'Venues', 'Artists', 'Map', 'Network'])
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(['Overview', 'Venues', 'Artists', 'Map', 'Network', 'US Overview'])
 
 with tab1:
     st.subheader('NorCal vs SoCal — Total Events')
@@ -211,3 +215,55 @@ with tab5:
         st.plotly_chart(fig, use_container_width=True)
     else:
         st.info('Not enough data for network graph with current filters.')
+
+with tab6:
+    st.subheader('Music Events Across the United States')
+
+    us_filtered = us[
+        (us['year'] >= year_range[0]) &
+        (us['year'] <= year_range[1]) &
+        (us['event_type'].isin(type_filter))
+    ].copy()
+
+    # Events by state
+    state_counts = us_filtered.groupby('area_name_place').size().reset_index(name='event_count')
+    state_counts = state_counts.sort_values('event_count', ascending=False).head(20)
+    fig = px.bar(
+        state_counts,
+        x='area_name_place', y='event_count',
+        title='Top 20 Cities by Number of Events (US)',
+        labels={'area_name_place': 'City', 'event_count': 'Number of Events'}
+    )
+    fig.update_layout(xaxis_tickangle=-45)
+    st.plotly_chart(fig, use_container_width=True)
+
+    # US map
+    st.subheader('US Venue Map')
+    us_map = us_filtered.dropna(subset=['latitude', 'longitude']).copy()
+    us_venue_counts = us_map.groupby(['name_place', 'latitude', 'longitude', 'area_name_place']).size().reset_index(name='event_count')
+    fig = px.scatter_map(
+        us_venue_counts,
+        lat='latitude', lon='longitude',
+        hover_name='name_place',
+        hover_data={'area_name_place': True, 'event_count': True, 'latitude': False, 'longitude': False},
+        color='event_count',
+        size='event_count',
+        size_max=20,
+        zoom=3,
+        center={'lat': 39.5, 'lon': -98.4},
+        title='Music Venues Across the US',
+        color_continuous_scale='Viridis'
+    )
+    fig.update_layout(map_style='open-street-map', height=600)
+    st.plotly_chart(fig, use_container_width=True)
+
+    # US event trends over time
+    st.subheader('US Event Trends Over Time')
+    us_trends = us_filtered[us_filtered['year'] >= 2000].groupby('year').size().reset_index(name='event_count')
+    fig = px.line(
+        us_trends, x='year', y='event_count',
+        markers=True,
+        labels={'event_count': 'Number of Events', 'year': 'Year'},
+        title='US Music Events Over Time'
+    )
+    st.plotly_chart(fig, use_container_width=True)
