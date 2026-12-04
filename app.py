@@ -38,10 +38,39 @@ def load_data():
     # US-wide data
     us = df[df['country_code_place'] == 'US'].dropna(subset=['date']).copy()
 
+    #Masking for location data in California
+    CA_BOUNDARY = [
+        (-124.48, 42.00), (-120.00, 42.00), (-120.00, 39.00),
+        (-119.50, 38.70), (-119.00, 38.00), (-118.50, 37.00),
+        (-117.70, 35.50), (-117.10, 35.00), (-114.70, 35.00),
+        (-114.70, 32.70), (-117.20, 32.50), (-118.00, 33.00),
+        (-118.70, 33.50), (-119.50, 34.00), (-120.50, 34.50),
+        (-121.30, 35.00), (-121.80, 35.80), (-122.40, 36.50),
+        (-122.90, 37.20), (-123.30, 38.00), (-123.80, 39.00),
+        (-124.40, 40.00)
+    ]
+
+    def inside_polygon(lon, lat, polygon):
+        inside = False
+        for i in range(len(polygon)):
+            x1, y1 = polygon[i]
+            x2, y2 = polygon[(i + 1) % len(polygon)]
+            crosses = (y1 > lat) != (y2 > lat)
+            if crosses and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
+                inside = not inside
+        return inside
+
+    ca_mask = us.apply(lambda row: inside_polygon(row['longitude'], row['latitude'], CA_BOUNDARY), axis=1)
+    ca = us[ca_mask].copy()
+    ca['region'] = ca['latitude'].apply(lambda x: 'SoCal' if x < 35.5 else 'NorCal')
+    print(f'California events: {len(ca):,}')
+    print(ca['region'].value_counts())
+
+    """
     # California only
     ca = us[(us['latitude'] >= 32.5) & (us['latitude'] <= 42.0) &
             (us['longitude'] >= -124.5) & (us['longitude'] <= -114.0)].copy()
-    ca['region'] = ca['latitude'].apply(lambda x: 'SoCal' if x < 35.5 else 'NorCal')
+    ca['region'] = ca['latitude'].apply(lambda x: 'SoCal' if x < 35.5 else 'NorCal')"""
 
     return ca, us, performers
 
